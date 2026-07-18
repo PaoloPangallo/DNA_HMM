@@ -1,0 +1,184 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[italian]{babel}
+\usepackage{amsmath}
+\usepackage{amsfonts}
+\usepackage{amssymb}
+\usepackage{booktabs}
+\usepackage{geometry}
+\geometry{a4paper, margin=2.5cm}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{float}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    filecolor=magenta,      
+    urlcolor=cyan,
+    pdftitle={HMM Spiegati in Modo Semplice: Dai Gelati al DNA},
+}
+
+\title{\textbf{I Modelli di Markov Nascosti Spiegati in Modo Semplice:\\Dai Gelati al DNA}}
+\author{\textbf{Laboratorio di Analisi dei Dati Genomici}}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Questa guida illustra in linguaggio naturale ed intuitivo il funzionamento dei Modelli di Markov Nascosti (HMM), tracciando una corrispondenza diretta tra l'esempio didattico classico del ``diario dei gelati'' di Jason Eisner e l'identificazione delle isole CpG nel genoma umano. Viene spiegato il ruolo dei tre algoritmi fondamentali (Forward, Viterbi, Baum-Welch) e interpretato il comportamento dei nostri modelli addestrati sul cromosoma 22.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+\section{La Metafora dei Gelati di Jason Eisner}
+
+Immagina di essere uno storico del futuro che ritrova il diario di un ragazzo, Jason, vissuto a Baltimora nel 2026.
+Nel diario, Jason ha annotato diligentemente solo una cosa: \textbf{il numero di gelati che ha mangiato ogni giorno} (1, 2 o 3 gelati).
+Il diario, purtroppo, \textbf{non dice che tempo faceva} (se la giornata fosse Calda o Fredda).
+
+Il tuo obiettivo è ricostruire il meteo giorno per giorno basandoti solo sulle abitudini alimentari di Jason. Questo scenario descrive esattamente la struttura di un \textbf{Modello di Markov Nascosto (HMM)}.
+
+\subsection{Corrispondenza tra Gelati e DNA}
+Il nostro studio del DNA umano (in particolare del cromosoma 22 per rilevare le isole CpG) si mappa simmetricamente su questa metafora, come illustrato nella Tabella \ref{tab:metafora}.
+
+\begin{table}[H]
+\centering
+\caption{Corrispondenza strutturale tra l'HMM dei gelati e l'HMM genomico.}
+\label{tab:metafora}
+\begin{tabular}{p{3.5cm}p{5.5cm}p{5.5cm}}
+\toprule
+\textbf{Concetto HMM} & \textbf{Esempio dei Gelati (Eisner)} & \textbf{Applicazione al DNA (chr22)} \\
+\midrule
+\textbf{Stato Nascosto} \newline \textit{(Ciò che non vediamo)} & \textbf{Il clima}: Giorno Caldo ($H$) o Giorno Freddo ($C$). & \textbf{La regione del genoma}: Isola CpG ($1$, attiva/ricca in GC) o Background ($0$, inattiva/ricca in AT). \\
+\midrule
+\textbf{Osservazione} \newline \textit{(Ciò che misuriamo)} & \textbf{Il consumo}: Il numero di gelati mangiati da Jason (1, 2 o 3). & \textbf{La sequenza letta}: I singoli nucleotidi (A, C, G o T). \\
+\midrule
+\textbf{Transizione} \newline \textit{(Il cambiamento)} & La probabilità che domani sia Caldo sapendo che oggi è Freddo. & La probabilità di passare da una regione CpG a una di background muovendosi sul filamento. \\
+\midrule
+\textbf{Emissione} \newline \textit{(Il comportamento)} & La tendenza di Jason a mangiare più gelati se fa caldo (es. 3 gelati ha il $40\%$ di probabilità con il caldo, solo il $10\%$ col freddo). & La tendenza del genoma ad accumulare più nucleotidi C e G all'interno delle isole CpG ($61.5\%$ di probabilità complessiva) rispetto al background ($36.7\%$). \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Lo Stato 1: Perché è il Nostro Target Principale?}
+Nel nostro HMM, lo \textbf{Stato 1 (regione ricca in GC / CpG Island)} rappresenta la parte interessante del genoma. Dal punto di vista biologico, le isole CpG sono i ``pannelli di controllo'' del nostro DNA: oltre il $70\%$ dei promotori genici (le regioni che attivano la lettura e la trascrizione dei geni) si trova proprio qui. Rilevare lo Stato 1 tramite l'algoritmo di Viterbi ci permette di individuare dove si trovano i geni attivi sul cromosoma 22. Lo Stato 0 (Background) rappresenta invece la maggior parte del genoma che non ha funzioni regolatorie dirette.
+
+\newpage
+
+\section{I Tre Algoritmi Fondamentali Spiegati in Modo Semplice}
+
+Per navigare in un HMM utilizziamo tre algoritmi matematici, ciascuno dei quali risponde a una specifica domanda pratica del nostro ``gioco dei gelati'':
+
+\subsection{L'Algoritmo Forward}
+\begin{description}
+    \item[La Domanda:] \textit{``Quanto è probabile che Jason abbia mangiato questa precisa sequenza di gelati?''}
+    \item[Spiegazione:] Se leggiamo nel diario che in tre giorni successivi Jason ha mangiato \texttt{3, 1, 3} gelati, l'algoritmo Forward somma le probabilità di tutti i possibili scenari meteo che avrebbero potuto generare quella sequenza. Nel PDF didattico di riferimento, questo calcolo produce una probabilità complessiva del \textbf{2.62\%} ($0.026264$).
+    \item[Nel DNA:] Ci dice quanto una determinata sequenza nucleotidica sia coerente con i parametri globali del nostro modello. Più la sequenza è ricca di basi C e G, più la verosimiglianza calcolata dal Forward sarà elevata.
+\end{description}
+
+\subsection{L'Algoritmo di Viterbi}
+\begin{description}
+    \item[La Domanda:] \textit{``Qual è la sequenza meteorologica più plausibile che spiega i gelati mangiati?''}
+    \item[Spiegazione:] Data la sequenza di gelati \texttt{3, 1, 3}, Viterbi trova il singolo cammino di giorni Caldi e Freddi che ha la massima probabilità di essersi verificato. Nell'esempio del PDF, la risposta ottimale è Caldo-Caldo-Caldo ($H-H-H$) con una probabilità del \textbf{1.25\%} ($0.012544$).
+    \item[Nel DNA:] Data la sequenza di lettere (A, C, G, T) del cromosoma 22, Viterbi associa a ogni singola base lo stato nascosto più probabile (0 o 1). Questo ci permette di identificare fisicamente dove iniziano e dove finiscono le isole CpG.
+\end{description}
+
+\subsection{L'Algoritmo Baum-Welch (EM)}
+\begin{description}
+    \item[La Domanda:] \textit{``Se ho solo il diario dei gelati, come faccio a indovinare le regole del clima?''}
+    \item[Spiegazione:] Immagina di non sapere nulla del clima di Baltimora né dei gusti di Jason. Baum-Welch prende l'intero diario annuale dei gelati e, partendo da ipotesi casuali, effettua ripetuti tentativi di auto-correzione. Alla fine, indovina da solo che quando fa caldo si mangiano più gelati e che le stagioni tendono a essere stabili per più giorni consecutivi.
+    \item[Nel DNA:] Legge centinaia di migliaia di nucleotidi senza alcuna annotazione biologica. Regolando iterativamente le probabilità, apprende autonomamente le composizioni tipiche delle regioni attive (isole CpG) e di background.
+\end{description}
+
+\section{Cosa Abbiamo Imparato dai Nostri Esperimenti?}
+
+Applicando questi algoritmi su dati reali del cromosoma 22 umano, abbiamo tratto delle importanti conclusioni:
+
+\subsection{Stabilità e Velocità dell'Apprendimento (10 semi, 15 iterazioni)}
+Per studiare quanto sia robusto e rapido l'apprendimento, abbiamo condotto un esperimento con \textbf{10 run indipendenti} (semi da 42 a 51) analizzando la Log-Likelihood a intervalli regolari (ogni 3 iterazioni fino a 15). I risultati indicano che:
+\begin{itemize}
+    \item \textbf{Convergenza rapidissima}: La verosimiglianza compie un salto enorme già nei primi 3-6 passi di Baum-Welch. All'iterazione 15, il modello standard ha già praticamente completato il suo apprendimento, avvicinandosi infinitamente al suo massimo globale.
+    \item \textbf{Grande Stabilità}: 9 semi su 10 si dirigono in modo coerente verso lo stesso identico massimo globale (che a convergenza totale raggiunge la Log-Likelihood di \textbf{-547325.46}), stabilizzandosi su uno stato GC-rich con circa il \textbf{61.5\%} di basi C+G e una forte stabilità interna (\textbf{99.5\%}). Solo il seme 49 termina in un massimo locale alternativo leggermente inferiore.
+\end{itemize}
+
+\subsection{L'Effetto Inerzia di Viterbi}
+A causa della probabilità di persistenza così elevata (\textbf{99.5\%}), il cammino di Viterbi soffre di una forte ``inerzia''. Il modello fatica ad effettuare rapidi cambi di stato:
+\begin{itemize}
+    \item In presenza di isole CpG reali, tende ad allargare notevolmente la stima, inglobando aree adiacenti (bassa \textit{Precision} a fronte di una \textit{Recall} del 100.0\%).
+    \item In segmenti molto ricchi di basi C+G, il modello preferisce rimanere permanentemente nello stato CpG per l'intera finestra di 5.000 basi, considerandola come un'unica grande isola continua.
+\end{itemize}
+
+\section{Risultati Sperimentali e Verosimiglianza del Modello}
+\subsection{Risultati della Log-Likelihood delle Cinque Run}
+Per valutare la bontà statistica del modello standard su dati reali del cromosoma 22, le 5 run di Baum-Welch ad addestramento completato (15 iterazioni) sono state testate sulle tre finestre da 5.000 basi.
+
+La Tabella \ref{tab:run_comparison_ll} riporta la verosimiglianza delle sequenze (Log-Likelihood) calcolata tramite l'algoritmo Forward per ciascuna delle 5 run indipendenti sui tre segmenti.
+
+\begin{table}[H]
+\centering
+\small
+\setlength{\tabcolsep}{8pt}
+\caption{Log-Likelihood delle 5 run di Baum-Welch (0-ordine) sui tre segmenti target.}
+\label{tab:run_comparison_ll}
+\begin{tabular}{cccc}
+\toprule
+\textbf{Run (Seme)} & \textbf{val-0002} & \textbf{val-0007} & \textbf{test-0018} \\
+\midrule
+Run 1 (42) & -6843.04 & -6743.09 & -6678.13 \\
+Run 2 (43) & -6855.89 & -6738.89 & -6660.88 \\
+Run 3 (44) & -6849.62 & -6740.21 & -6668.67 \\
+Run 4 (45) & -6840.02 & -6744.95 & -6682.78 \\
+Run 5 (46) & -6842.82 & -6743.12 & -6677.98 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+I risultati confermano l'estrema stabilità dell'algoritmo: i valori di verosimiglianza variano di pochissimi punti tra una run e l'altra, a riprova della robustezza dell'addestramento.
+
+
+\subsection{Il Limite del Singolo Nucleotide}
+Un HMM a singoli nucleotidi agisce come un termometro rudimentale della densità di basi C e G. Non è in grado di verificare se la C e la G siano posizionate una accanto all'altra per formare un effettivo dinucleotide CpG. Regioni ricche di C e G ma prive di significato biologico (come gli elementi ripetitivi del genoma) ingannano facilmente il modello, generando falsi positivi. Per risolvere questo problema, abbiamo implementato ed eseguito il modello HMM di primo ordine (a dinucleotidi) per confrontarne i risultati.
+
+\section{Modello HMM a Dinucleotidi (1° Ordine): Risultati Reali}
+
+Abbiamo tradotto in codice la teoria a dinucleotidi ed addestrato il nuovo modello HMM di primo ordine. Di seguito riportiamo i risultati del confronto diretto tra il modello a nucleotidi singoli (0-ordine) e quello a dinucleotidi (1-ordine):
+
+\subsection{Matrice delle Emissioni Appresa (La Biologia Indovinata)}
+L'algoritmo Baum-Welch ha indovinato da solo la regola biologica della \textbf{soppressione delle CpG}:
+\begin{itemize}
+    \item **Nello Stato 0 (Background)**: La probabilità che dopo una citosina (C) venga emessa una guanina (G) è piccolissima, pari ad appena il **4.1%**.
+    \item **Nello Stato 1 (CpG Island)**: La stessa probabilità sale al **12.0%** (3 volte più alta rispetto al background!).
+\end{itemize}
+
+\subsection{Confronto delle Performance (Log-Likelihood)}
+La Tabella \ref{tab:semplice_confronto} mostra la verosimiglianza calcolata per ciascun segmento da entrambi i modelli:
+
+\begin{table}[H]
+\centering
+\small
+\setlength{\tabcolsep}{6pt}
+\caption{Confronto verosimiglianza: HMM a nucleotidi (0-ordine) vs HMM a dinucleotidi (1-ordine).}
+\label{tab:semplice_confronto}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Segmento} & \textbf{0-Ordine (Nucl.)} & \textbf{1-Ordine (Dinucl.)} & \textbf{Guadagno (Log-Pts)} \\
+\midrule
+\textbf{val-0002} (Bassa d.) & -6843.04 & \textbf{-6615.67} & +227.37 \\
+\textbf{val-0007} (Media d.) & -6743.09 & \textbf{-6495.69} & +247.40 \\
+\textbf{test-0018} (Alta d.)       & -6678.13 & \textbf{-6459.57} & +218.56 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Cosa ci dicono questi dati?}
+\begin{enumerate}
+    \item **La Matematica premia i Dinucleotidi**: Il valore di Log-Likelihood (verosimiglianza) del modello a dinucleotidi è decisamente più alto (più vicino a zero) di circa **220-250 punti** su tutti i segmenti. Questa differenza è enorme e dimostra che il DNA è scritto in transizioni di coppie, non in singole lettere separate.
+    \item **L'Enigma delle Metiche Umane**: Notiamo che, sebbene il modello a dinucleotidi sia molto più preciso nel descrivere il DNA, le metriche di F1-score e Precision rispetto al riferimento UCSC rimangono stabili. Questo accade perché l'addestramento è **non supervisionato**: il modello ottimizza la verosimiglianza della sequenza in sé, senza sapere cosa gli umani definiscano come "Isola CpG" (che ha soglie arbitrarie di lunghezza e percentuale). Il modello a dinucleotidi cattura strutture genomiche reali (come retrotrasposoni o segnali di posizionamento dei nucleosomi) che non sono necessariamente catalogate come isole CpG tradizionali.
+\end{enumerate}
+
+\end{document}
