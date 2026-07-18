@@ -20,8 +20,8 @@
     pdfpagemode=FullScreen,
 }
 
-\title{\textbf{GenomeHMM Explorer: Analisi Bioinformatica di chr22 tramite Modelli di Markov Nascosti}}
-\author{\textbf{Laboratorio di Analisi dei Dati Genomici}}
+\title{\textbf{GenomeHMM Explorer: Un Laboratorio Didattico sui Modelli di Markov Nascosti applicati al DNA}}
+\author{\textbf{Paolo Pangallo}}
 \date{\today}
 
 \begin{document}
@@ -29,63 +29,185 @@
 \maketitle
 
 \begin{abstract}
-Questo progetto analizza l'applicazione dei Modelli di Markov Nascosti (HMM) a due stati per la segmentazione del genoma umano (cromosoma 22) in regioni ricche in AT (background) e regioni ricche in GC (isole CpG). Utilizzando l'algoritmo non supervisionato Baum-Welch (Expectation-Maximization), abbiamo addestrato il modello su 80 finestre nucleotidiche e condotto uno studio di robustezza su 5 run indipendenti con diversi semi di inizializzazione. Le prestazioni del modello sono state valutate su tre segmenti a differente densità CpG tramite gli algoritmi di Forward e Viterbi. I risultati dimostrano l'elevata stabilità dell'addestramento non supervisionato, ma evidenziano anche i limiti biologici strutturali di un HMM basato su singoli nucleotidi.
+Questa relazione presenta il progetto \textbf{GenomeHMM Explorer}, un laboratorio didattico full-stack progettato per illustrare il funzionamento di un Modello di Markov Nascosto (HMM) discreto a due stati applicato alla sequenza del DNA umano. Il progetto implementa interamente da zero, in linguaggio Python/NumPy, i tre algoritmi fondamentali che risolvono i tre problemi classici associati alle HMM: l'algoritmo \textbf{Forward} per l'evaluation, l'algoritmo di \textbf{Viterbi} per la decodifica (decoding), e l'algoritmo di \textbf{Baum-Welch} (Expectation-Maximization) per l'apprendimento (learning). L'applicazione viene prima validata sul classico problema didattico meteorologico di Rabiner (l'esempio dei gelati di Jason) e successivamente applicata per effettuare la segmentazione non supervisionata di porzioni reali del cromosoma 22 umano in regioni a differente composizione nucleotidica (GC-rich vs Background).
 \end{abstract}
 
+\newpage
 \tableofcontents
 \newpage
 
-\section{Introduzione}
+\section{Introduzione e Definizione del Modello}
+Il DNA può essere modellato in prima approssimazione come una sequenza di osservazioni discrete provenienti da una catena di stati nascosti non osservabili che rappresentano la composizione locale della sequenza (regioni attive a livello nucleotidico rispetto al background genomico). 
 
-L'identificazione delle isole CpG (regioni genomiche ricche di dinucleotidi citosina-guanina) è un compito fondamentale nella bioinformatica, in quanto queste aree sono spesso associate a promotori genici e siti di inizio della trascrizione nei vertebrati. 
-
-In questo laboratorio abbiamo utilizzato l'applicazione \textbf{GenomeHMM Explorer} per modellare il DNA umano come una catena di osservazioni emesse da uno dei due possibili stati nascosti:
+Per evitare complicanze dinucleotidiche e focalizzarsi sulla struttura matematica essenziale dell'HMM, il progetto adotta una singola HMM standard caratterizzata da:
 \begin{itemize}
-    \item \textbf{Stato 0}: Regione ricca in AT (Background genomico standard).
-    \item \textbf{Stato 1}: Regione ricca in GC (Isole CpG / Regioni promotrici).
+    \item \textbf{2 Stati Nascosti}:
+    \begin{itemize}
+        \item Stato 0: \texttt{BACKGROUND} (regioni ricche in A/T).
+        \item Stato 1: \texttt{GC\_RICH} (regioni ricche in G/C).
+    \end{itemize}
+    \item \textbf{4 Osservazioni}: I singoli nucleotidi $\mathcal{V} = \{A, C, G, T\}$.
+    \item \textbf{Parametri del Modello ($\lambda = (\pi, A, B)$)}:
+    \begin{itemize}
+        \item Vettore delle probabilità iniziali $\pi = [\pi_0, \pi_1]$, che definisce lo stato di partenza al tempo $t = 1$, con $\sum_{i} \pi_i = 1$.
+        \item Matrice di transizione $A$ di dimensione $2 \times 2$, dove $A_{i,j} = P(q_{t+1} = j \mid q_t = i)$ rappresenta la probabilità di passare dallo stato $i$ dallo stato $j$ al passo successivo.
+        \item Matrice di emissione $B$ di dimensione $2 \times 4$, dove $B_{i,k} = P(O_t = v_k \mid q_t = i)$ definisce la probabilità di emettere il nucleotide $v_k$ trovandosi nello stato nascosto $i$.
+    \end{itemize}
 \end{itemize}
 
-L'obiettivo è addestrare il modello in modo completamente non supervisionato ed effettuare un'analisi comparativa robusta dei risultati di predizione ed efficacia biologica del modello.
+L'applicazione si propone di mostrare concretamente come questo singolo modello formale risponda a tre interrogativi matematici distinti tramite l'uso coordinato di tre algoritmi chiave.
 
-\subsection{Rilevanza Biologica dello Stato 1 (Target di Interesse)}
-Nel nostro schema sperimentale, lo \textbf{Stato 1 (regione ricca in GC)} rappresenta il vero target di interesse scientifico e medico. Le isole CpG corrispondono a regioni del genoma in cui si concentra la regolazione genica: circa il $70\%$ dei promotori genici umani (i siti in cui inizia la trascrizione del DNA in RNA) è localizzato all'interno di queste isole. Identificare lo Stato 1 tramite la decodifica di Viterbi equivale a mappare la posizione dei geni attivi sul cromosoma 22. Al contrario, lo Stato 0 (Background) rappresenta il rumore di fondo genomico (regioni intergeniche o introniche) ed è privo di queste specifiche funzioni regolatrici.
+\section{I Tre Problemi Fondamentali dell'HMM}
 
-\subsection{Paragone con l'HMM dei Gelati (Eisner HMM)}
-Nel classico esempio descritto da Jason Eisner (utilizzato nel materiale didattico di riferimento), il modello rappresenta il diario di una persona a Baltimora che mangia gelati a seconda che il clima sia Caldo (H) o Freddo (C). I due modelli differiscono per dinamiche strutturali fondamentali:
+L'architettura del software si mappa direttamente sulla risoluzione dei tre problemi fondamentali formulati storicamente nella teoria dei modelli di Markov nascosti.
+
+\subsection{Problema 1 - Evaluation: L'Algoritmo Forward}
+\paragraph{La Domanda:} \textit{Quanto è probabile che una determinata sequenza osservata $O = (O_1, O_2, \dots, O_T)$ sia stata generata dal nostro modello $\lambda$?}
+
+\paragraph{Formulazione Matematica:}
+Vogliamo calcolare la probabilità complessiva dell'osservazione $P(O \mid \lambda)$, sommando la probabilità di tutti i possibili cammini di stati nascosti $q = (q_1, q_2, \dots, q_T)$ che avrebbero potuto emettere la sequenza:
+\begin{equation}
+    P(O \mid \lambda) = \sum_{q_1, \dots, q_T} P(O, q \mid \lambda)
+\end{equation}
+
+Poiché il numero di cammini nascosti cresce esponenzialmente come $2^T$, l'algoritmo \textbf{Forward} risolve il problema in tempo lineare $\mathcal{O}(N^2 T)$ tramite programmazione dinamica. Definiamo la variabile forward $\alpha_t(i)$ come la probabilità della sequenza parziale fino al tempo $t$ con lo stato nascosto corrente pari a $i$:
+\begin{equation}
+    \alpha_t(i) = P(O_1, O_2, \dots, O_t, q_t = i \mid \lambda)
+\end{equation}
+
+La ricorsione si sviluppa come segue:
 \begin{enumerate}
-    \item \textbf{Persistenza dello stato}: Nel clima di Baltimora, la probabilità di rimanere nello stesso stato meteorologico è moderata (circa $0.6 \sim 0.7$). Nel DNA, la transizione per rimanere nello stesso stato è estremamente elevata (circa $0.99$), in quanto la composizione nucleotidica si presenta in ampi blocchi contigui.
-    \item \textbf{Risoluzione del segnale}: Nell'esempio dei gelati le emissioni sono molto sovrapposte (mangiare 2 gelati ha la stessa probabilità del $40\%$ sia con il caldo che con il freddo). Nel genoma, la distinzione tra la frequenza di GC nello stato CpG rispetto al background è netta, rendendo la classificazione probabilistica più stabile.
+    \item \textbf{Inizializzazione} (per $t=1$): 
+    \begin{equation}
+        \alpha_1(i) = \pi_i B_{i}(O_1)
+    \end{equation}
+    \item \textbf{Passo Ricorsivo} (per $t = 1, \dots, T-1$):
+    \begin{equation}
+        \alpha_{t+1}(j) = \left[ \sum_{i=1}^{N} \alpha_t(i) A_{i,j} \right] B_{j}(O_{t+1})
+    \end{equation}
+    \item \textbf{Terminazione}:
+    \begin{equation}
+        P(O \mid \lambda) = \sum_{i=1}^{N} \alpha_T(i)
+    \end{equation}
 \end{enumerate}
 
----
+\paragraph{Prevenzione dell'Underflow Numerico (Log-Space):}
+Per sequenze lunghe come il DNA ($T \approx 5000$), la probabilità $P(O \mid \lambda)$ decresce verso lo zero molto rapidamente, superando il limite dei numeri in virgola mobile e causando underflow numerico. 
+Il progetto risolve questo problema strutturale implementando i calcoli in \textbf{log-space}. Le variabili forward diventano $\log \alpha_t(i)$ e la ricorsione viene effettuata utilizzando l'operazione \texttt{Log-Sum-Exp} per sommare in sicurezza i valori logaritmici senza esponentiarli direttamente se non dopo aver sottratto il valore massimo locale per motivi di stabilità:
+\begin{equation}
+    \log(e^x + e^y) = x^* + \log(e^{x - x^*} + e^{y - x^*}) \quad \text{con } x^* = \max(x, y)
+\end{equation}
 
-\section{Il Modello HMM e il Dataset}
+\paragraph{Spiegazione:}
+Il Forward non cerca il cammino migliore. Esso somma implicitamente la probabilità di tutti i possibili cammini nascosti attraverso il reticolo (trellis), fornendo una misura globale di coerenza della sequenza rispetto ai parametri correnti del modello.
 
-Il modello analizza sequenze di nucleotidi appartenenti all'assemblaggio genico \textbf{GRCh38 (hg38)} del cromosoma 22. Le osservazioni consistono nelle quattro basi nucleotidiche: $\Sigma = \{A, C, G, T\}$.
+\subsection{Problema 2 - Decoding: L'Algoritmo di Viterbi}
+\paragraph{La Domanda:} \textit{Qual è la sequenza (cammino) di stati nascosti più probabile $q^* = (q_1^*, q_2^*, \dots, q_T^*)$ che ha generato la sequenza osservata $O$?}
 
-Il dataset di training è composto da 80 finestre indipendenti da 5.000 basi ciascuna (per un totale di 400.000 bp), estratte da quattro regioni di `chr22`:
+\paragraph{Formulazione Matematica:}
+L'algoritmo di \textbf{Viterbi} individua il singolo cammino globale che massimizza la probabilità congiunta delle osservazioni e degli stati:
+\begin{equation}
+    q^* = \arg\max_{q} P(O, q \mid \lambda)
+\end{equation}
+
+Viterbi sfrutta la programmazione dinamica definendo la variabile $\v_t(i)$ come la probabilità del cammino parziale più probabile fino al tempo $t$ che termina nello stato $i$:
+\begin{equation}
+    \v_t(i) = \max_{q_1, \dots, q_{t-1}} P(q_1, \dots, q_{t-1}, q_t = i, O_1, \dots, O_t \mid \lambda)
+\end{equation}
+
+La ricorsione è strutturalmente simile a quella del Forward, ma sostituisce la sommatoria con l'operatore di massimo e memorizza la traccia dei passi compiuti (backpointer) per poter ricostruire la sequenza ottimale a ritroso:
+\begin{enumerate}
+    \item \textbf{Inizializzazione} (per $t=1$):
+    \begin{equation}
+        \v_1(i) = \pi_i B_{i}(O_1) \quad \text{e} \quad \psi_1(i) = 0
+    \end{equation}
+    \item \textbf{Ricorsione} (per $t = 2, \dots, T$):
+    \begin{equation}
+        \v_t(j) = \max_{1 \le i \le N} \left[ \v_{t-1}(i) A_{i,j} \right] B_{j}(O_t)
+    \end{equation}
+    \begin{equation}
+        \psi_t(j) = \arg\max_{1 \le i \le N} \left[ \v_{t-1}(i) A_{i,j} \right]
+    \end{equation}
+    \item \textbf{Terminazione}:
+    \begin{equation}
+        P^* = \max_{1 \le i \le N} \v_T(i) \quad \text{e} \quad q_T^* = \arg\max_{1 \le i \le N} \v_T(i)
+    \end{equation}
+    \item \textbf{Backtracking} (ricostruzione a ritroso per $t = T-1, T-2, \dots, 1$):
+    \begin{equation}
+        q_t^* = \psi_{t+1}(q_{t+1}^*)
+    \end{equation}
+\end{enumerate}
+
+\paragraph{Spiegazione:}
+Viterbi ha una struttura simile al Forward, ma sostituisce la somma con il massimo e conserva i backpointer per ricostruire il cammino globale migliore. Nel DNA il risultato diventa una sequenza di stati nascosti del tipo:
+\begin{equation*}
+    \texttt{B, B, B, G, G, G, G, B, B, B, \dots}
+\end{equation*}
+dalla quale si ricavano gli intervalli di coordinate GC-rich.
+
+\subsection{Problema 3 - Learning: L'Algoritmo di Baum-Welch (EM)}
+\paragraph{La Domanda:} \textit{Dati solo la sequenza osservata $O$, come possiamo stimare i parametri del modello $\lambda = (\pi, A, B)$ che massimizzano la verosimiglianza locale?}
+
+\paragraph{Formulazione Matematica (Expectation-Maximization):}
+Poiché non conosciamo gli stati reali della sequenza di addestramento (apprendimento non supervisionato), l'algoritmo di \textbf{Baum-Welch} risolve il problema alternando iterativamente due passi:
+\begin{enumerate}
+    \item \textbf{E-step (Expectation)}: Calcolo delle probabilità a posteriori (conteggi attesi di occupazione dello stato $\gamma_t(i)$ e di transizione $\xi_t(i,j)$) utilizzando i parametri correnti. Per fare questo, l'algoritmo esegue un passo \textbf{Forward} e un passo \textbf{Backward}.
+    Definiamo la variabile backward $\beta_t(i) = P(O_{t+1}, \dots, O_T \mid q_t = i, \lambda)$:
+    \begin{equation}
+        \beta_t(i) = \sum_{j=1}^N A_{i,j} B_j(O_{t+1}) \beta_{t+1}(j) \quad \text{con } \beta_T(i) = 1
+    \end{equation}
+    Le probabilità a posteriori sono date da:
+    \begin{equation}
+        \gamma_t(i) = P(q_t = i \mid O, \lambda) = \frac{\alpha_t(i)\beta_t(i)}{P(O \mid \lambda)}
+    \end{equation}
+    \begin{equation}
+        \xi_t(i,j) = P(q_t = i, q_{t+1} = j \mid O, \lambda) = \frac{\alpha_t(i) A_{i,j} B_j(O_{t+1}) \beta_{t+1}(j)}{P(O \mid \lambda)}
+    \end{equation}
+    
+    \item \textbf{M-step (Maximization)}: Aggiornamento dei parametri del modello ri-stimando le matrici tramite la normalizzazione dei conteggi attesi calcolati nell'E-step:
+    \begin{equation}
+        \bar{\pi}_i = \gamma_1(i)
+    \end{equation}
+    \begin{equation}
+        \bar{A}_{i,j} = \frac{\sum_{t=1}^{T-1} \xi_t(i,j)}{\sum_{t=1}^{T-1} \gamma_t(i)}
+    \end{equation}
+    \begin{equation}
+        \bar{B}_{i}(k) = \frac{\sum_{t=1, O_t = v_k}^{T} \gamma_t(i)}{\sum_{t=1}^{T} \gamma_t(i)}
+    \end{equation}
+\end{enumerate}
+
+\paragraph{Spiegazione:}
+Baum-Welch alterna un E-step e un M-step. Nel primo usa Forward-Backward per calcolare $\gamma$ e $\xi$, cioè conteggi attesi di permanenze e transizioni. Nel secondo normalizza questi conteggi e aggiorna $\pi$, $A$ e $B$. È importante precisare che Backward non costituisce un quarto problema: è una procedura matematica necessaria per calcolare le posteriori utilizzate da Baum-Welch.
+
+\section{Validazione ed Esperimenti}
+
+Il progetto applica gli algoritmi su due casi di studio per dimostrare la correttezza del codice e verificarne la convergenza su dati reali.
+
+\subsection{Validazione Didattica: L'Esempio dei Gelati (Rabiner / Jason)}
+Per validare l'esatta correttezza matematica del codice implementato rispetto a un esempio standard della letteratura (didattica di Rabiner sul clima), abbiamo testato l'HMM sui dati riportati nella documentazione:
 \begin{itemize}
-    \item `train-a`: chr22:19.700.000 - 19.800.000
-    \item `train-b`: chr22:37.800.000 - 37.900.000
-    \item `train-c`: chr22:41.900.000 - 42.000.000
-    \item `train-d`: chr22:46.600.000 - 46.700.000
+    \item \textbf{Input di test}: Sequenza di gelati mangiati da Jason: \texttt{3, 1, 3}.
+    \item \textbf{Forward (Evaluation)}: La likelihood complessiva della sequenza calcolata dall'algoritmo Forward è pari a \textbf{$0.026264$}.
+    \item \textbf{Viterbi (Decoding)}: Il cammino nascosto più probabile di stati caldi (\texttt{H}) e freddi (\texttt{C}) stimato dall'algoritmo di Viterbi è pari esattamente a \textbf{\texttt{H-H-H}} con una probabilità complessiva dell'$1.25\%$ ($0.012544$).
 \end{itemize}
-Le annotazioni delle isole CpG fornite da UCSC (\texttt{cpgIslandExt}) sono utilizzate esclusivamente come riferimento offline per calcolare le metriche di performance sui segmenti di validation e test, e non sono mai fornite al modello durante l'addestramento.
+Dopo aver verificato l'implementazione sull'esempio didattico, abbiamo applicato gli stessi algoritmi a sequenze reali di DNA.
 
----
+\subsection{Applicazione sul DNA: Segmentazione del Cromosoma 22}
+Il modello è stato addestrato in modo non supervisionato su 80 finestre da 5.000 basi estratte dal cromosoma 22 umano (`chr22`).
 
-\section{Algoritmo Baum-Welch e Studio di Robustezza}
-
-Per stimare i parametri del modello in modo non supervisionato è stato utilizzato l'algoritmo di \textbf{Baum-Welch} (una variante dell'algoritmo Expectation-Maximization). L'algoritmo massimizza iterativamente la verosimiglianza delle sequenze di addestramento alternando:
+\paragraph{Stato iniziale prima del Training (Seed 42):}
+Le matrici sono inizializzate in modo casuale sfruttando prior di Dirichlet:
 \begin{itemize}
-    \item \textbf{E-step (Expectation)}: Calcolo delle probabilità a posteriori dei cammini nascosti tramite le variabili Forward e Backward.
-    \item \textbf{M-step (Maximization)}: Aggiornamento dei parametri del modello (probabilità iniziali $\pi$, matrice di transizione $A$ e matrice di emissione $B$) basato sui conteggi attesi.
+    \item Transizioni iniziali: $P(\text{BG} \to \text{BG}) = 0.9950$, $P(\text{GC} \to \text{GC}) = 0.9901$.
+    \item Emissioni iniziali:
+    \begin{itemize}
+        \item Stato 0 (Background): $P(C+G) = 45.40\%$.
+        \item Stato 1 (GC\_RICH): $P(C+G) = 64.94\%$.
+    \end{itemize}
 \end{itemize}
 
-\subsection{Studio di Robustezza e Convergenza (10 semi, 15 iterazioni)}
-Per verificare la stabilità dell'addestramento rispetto all'inizializzazione casuale e analizzare la velocità di convergenza nei primi passi di training, abbiamo condotto uno studio esteso su \textbf{10 run indipendenti} con semi casuali da 42 a 51, campionando i risultati ogni 3 iterazioni fino a 15.
-
-La Tabella \ref{tab:param_comparison} mostra l'andamento della Log-Likelihood per ciascuno dei 10 semi in diversi momenti dell'addestramento.
+\paragraph{Tracciamento della Log-Likelihood durante il Training:}
+La Tabella \ref{tab:param_comparison} mostra l'andamento della Log-Likelihood per 10 semi diversi da 42 a 51 ogni 3 iterazioni fino a 15, evidenziando una convergenza fulminea del modello.
 
 \begin{table}[H]
 \centering
@@ -111,13 +233,7 @@ La Tabella \ref{tab:param_comparison} mostra l'andamento della Log-Likelihood pe
 \end{tabular}
 \end{table}
 
-I risultati dimostrano due aspetti fondamentali dell'addestramento:
-\begin{itemize}
-    \item \textbf{Velocità di convergenza}: La Log-Likelihood compie un salto drammatico già nelle prime 3-6 iterazioni, stabilizzandosi progressivamente ed entrando nel bacino di convergenza finale entro le 15 iterazioni.
-    \item \textbf{Stabilità}: Tutti i semi (con l'eccezione del seme 49, che rimane catturato in un massimo locale secondario) si dirigono verso lo stesso bacino ottimale globale (Log-Likelihood pari a \textbf{-547325.46} a convergenza completa di 200 iterazioni).
-\end{itemize}
-
-\subsection{Evoluzione dei Parametri alle Milestone (Seme 42)}
+\paragraph{Evoluzione dei Parametri alle Milestone (Seme 42):}
 La Tabella \ref{tab:param_milestones} mostra come cambiano i parametri appresi ad ogni milestone (ogni 3 iterazioni fino a 15) per il seme 42.
 
 \begin{table}[H]
@@ -139,20 +255,10 @@ La Tabella \ref{tab:param_milestones} mostra come cambiano i parametri appresi a
 \end{tabular}
 \end{table}
 
-Come si può osservare, i parametri mostrano una progressione fluida e coerente verso lo stato di convergenza ottimale. Già a partire dall'iterazione 9-12, la probabilità di self-transition $P(\text{GC} \to \text{GC})$ e la ricchezza in C+G dello stato CpG ($61.5\% \sim 62.5\%$) si stabilizzano quasi interamente, confermando l'efficacia dell'addestramento.
+Lo Stato 1 si configura nettamente come lo stato GC-rich con il maggior contenuto complessivo di basi C+G.
 
----
-
-\section{Risultati Sperimentali e Verosimiglianza del Modello}
-
-Per valutare le stime del modello su dati reali del cromosoma 22, le 5 run di Baum-Welch ad addestramento completato (15 iterazioni) sono state testate su tre finestre da 5.000 basi a differente densità CpG:
-\begin{itemize}
-    \item \textbf{validation-a-0002}: Regione a bassa densità (0 isole CpG reali, GC al $51.3\%$).
-    \item \textbf{validation-a-0007}: Regione a media densità (2 isole CpG reali, GC al $63.6\%$).
-    \item \textbf{test-a-0018}: Regione ad alta densità (4 isole CpG reali, GC al $67.7\%$).
-\end{itemize}
-
-La Tabella \ref{tab:run_comparison_ll} riporta la verosimiglianza delle sequenze (Log-Likelihood) calcolata tramite l'algoritmo Forward per ciascuna delle 5 run indipendenti sui tre segmenti.
+\paragraph{Analisi comparativa della verosimiglianza sulle run:}
+La Tabella \ref{tab:run_comparison_ll} riporta la verosimiglianza delle sequenze (Log-Likelihood) calcolata tramite l'algoritmo Forward per ciascuna delle 5 run indipendenti sui tre segmenti di test e validation.
 
 \begin{table}[H]
 \centering
@@ -173,95 +279,17 @@ Run 5 (46) & -6842.82 & -6743.12 & -6677.98 \\
 \end{tabular}
 \end{table}
 
-I risultati mostrano che la Log-Likelihood è estremamente stabile tra le diverse run: le piccole variazioni rispecchiano le lievi oscillazioni nei parametri appresi durante la massimizzazione della verosimiglianza non supervisionata.
+\section{Estensioni Future e Conclusioni}
+\subsection{Estensioni Future: Il Modello a Dinucleotidi (1° Ordine)}
+Il modello corrente osserva singoli nucleotidi; un'estensione futura potrebbe condizionare l'emissione anche al nucleotide precedente. Il codice di tale modello di primo ordine è già stato sviluppato a livello di backend e mostra che la log-likelihood migliora sensibilmente catturando la specifica soppressione del dinucleotide CpG.
 
----
-
-\section{Discussione dei Limiti Biologici del Modello}
-
-L'analisi comparativa evidenzia chiaramente il \textbf{limite biologico intrinseco} della formulazione di questo HMM:
-\begin{enumerate}
-    \item \textbf{Smoothing del GC-Content}: Poiché il modello emette singoli nucleotidi e non coppie di nucleotidi, esso non ha modo di distinguere un vero dinucleotide CpG (C e G adiacenti sullo stesso filamento) da nucleotidi C e G separati o su regioni diverse. Di conseguenza, l'HMM si comporta come un rilevatore di densità GC complessiva locale.
-    \item \textbf{Inerzia di Viterbi}: L'elevatissima probabilità di auto-transizione delle matrici apprese ($> 99.5\%$) rende il modello estremamente lento nei passaggi di stato. Viterbi tende ad allargare a dismisura le zone predette (dilatazione dei bordi delle isole) o addirittura a unire isole CpG distinte in un unico macro-blocco continuo. Questo spiega perché la Recall sia costantemente al 100.0\% mentre la Precision sia limitata (tipicamente tra il $30\%$ e il $46\%$).
-\end{enumerate}
-
-\section{Modello HMM a Dinucleotidi (1° Ordine): Teoria e Risultati}
-Per superare i limiti strutturali descritti ed ottenere una specificità biologica superiore, abbiamo implementato un **Modello di Markov Nascosto di Primo Ordine (o HMM a Dinucleotidi)**.
-
-\subsection{Il Fenomeno Biologico della Soppressione CpG}
-Nel genoma dei mammiferi, il dinucleotide CpG (una C seguita immediatamente da una G sulla stessa elica) è estremamente raro: si presenta a circa il $20\% \sim 25\%$ della frequenza attesa basata sulla composizione chimica delle singole basi. Questo avviene perché le citosine nei CpG sono frequentemente metilate, e la citosina metilata tende a subire una deamminazione spontanea trasformandosi in timina ($C \to T$).
-
-Tuttavia, nelle isole CpG (regioni promotrici), il DNA è non metilato e protetto da questa mutazione, mantenendo una frequenza di dinucleotidi CG vicina a quella teorica. Un modello a singoli nucleotidi (ordine 0) non può rilevare questa differenza posizionale, poiché calcola solo la somma delle frequenze isolate delle basi C e G.
-
-\subsection{Formulazione Matematica del Modello di Primo Ordine}
-In un HMM di primo ordine, la probabilità di emettere un nucleotide $X_t$ al passo $t$ dipende sia dallo stato nascosto corrente $S_t$, sia dal nucleotide emesso al passo precedente $X_{t-1}$:
-\begin{equation}
-    P(X_t = x_t \mid X_{t-1} = x_{t-1}, S_t = s_t)
-\end{equation}
-
-In questa formulazione, la matrice di emissione $B$ per ciascuno stato nascosto $s \in \{0, 1\}$ non è più un semplice vettore di 4 probabilità, ma diventa una matrice di transizione tra nucleotidi di dimensione $4 \times 4$:
-\begin{equation}
-    B^{(s)} = \begin{pmatrix}
-        P(A \mid A) & P(C \mid A) & P(G \mid A) & P(T \mid A) \\
-        P(A \mid C) & P(C \mid C) & \mathbf{P(G \mid C)} & P(T \mid C) \\
-        P(A \mid G) & P(C \mid G) & P(G \mid G) & P(T \mid G) \\
-        P(A \mid T) & P(C \mid T) & P(G \mid T) & P(T \mid T)
-    \end{pmatrix}
-\end{equation}
-
-\subsection{Parametri Appresi dal Baum-Welch di 1° Ordine}
-Addestrando il modello di primo ordine sulle stesse 80 finestre nucleotidiche di `chr22` con Baum-Welch (15 iterazioni, seed 42), abbiamo ottenuto le seguenti matrici di emissione per i due stati:
-
-*   **Matrice di emissione per lo Stato 0 (AT-rich / Background)**:
-    \begin{equation}
-        B^{(0)} = \begin{pmatrix}
-            0.3822 & 0.1634 & 0.2147 & 0.2397 \\
-            0.3656 & 0.2477 & \mathbf{0.0413} & 0.3455 \\
-            0.3031 & 0.1705 & 0.2396 & 0.2868 \\
-            0.2033 & 0.1800 & 0.2191 & 0.3976
-        \end{pmatrix}
-    \end{equation}
-    La probabilità della transizione di background $\mathbf{P(G \mid C)}$ è pari ad appena il **$4.13\%$**, confermando che il modello apprende in autonomia la soppressione biologica delle CpG nelle regioni inattive.
-
-*   **Matrice di emissione per lo Stato 1 (GC-rich / CpG Island)**:
-    \begin{equation}
-        B^{(1)} = \begin{pmatrix}
-            0.1390 & 0.2610 & 0.4586 & 0.1414 \\
-            0.2500 & 0.3597 & \mathbf{0.1205} & 0.2698 \\
-            0.1868 & 0.2871 & 0.3595 & 0.1666 \\
-            0.0794 & 0.3160 & 0.4578 & 0.1467
-        \end{pmatrix}
-    \end{equation}
-    Nello stato CpG la probabilità $\mathbf{P(G \mid C)}$ sale al **$12.05\%$**, ovvero circa 3 volte superiore rispetto al background.
-
-Le probabilità di self-transition apprese per il primo ordine sono:
-*   $P(\text{BG} \to \text{BG}) = 0.9781$
-*   $P(\text{GC} \to \text{GC}) = 0.9903$ (leggermente meno rigida rispetto al modello standard).
-
-\subsection{Analisi Comparativa della Verosimiglianza}
-La Tabella \ref{tab:confronto_modelli} riporta la verosimiglianza totale delle sequenze (Log-Likelihood) calcolata tramite l'algoritmo Forward per il modello standard (0-ordine) e per il modello a dinucleotidi (1-ordine).
-
-\begin{table}[H]
-\centering
-\small
-\setlength{\tabcolsep}{6pt}
-\caption{Confronto verosimiglianza: HMM a nucleotidi (0-ordine) vs HMM a dinucleotidi (1-ordine).}
-\label{tab:confronto_modelli}
-\begin{tabular}{lccc}
-\toprule
-\textbf{Segmento} & \textbf{0-Ordine (Nucl.)} & \textbf{1-Ordine (Dinucl.)} & \textbf{Guadagno (Log-Pts)} \\
-\midrule
-\textbf{val-0002} (Bassa d.) & -6843.04 & \textbf{-6615.67} & +227.37 \\
-\textbf{val-0007} (Media d.) & -6743.09 & \textbf{-6495.69} & +247.40 \\
-\textbf{test-0018} (Alta d.)       & -6678.13 & \textbf{-6459.57} & +218.56 \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\subsection{Considerazioni Bioinformatiche}
-\begin{enumerate}
-    \item \textbf{Verosimiglianza Superiore}: Il modello di primo ordine registra un guadagno straordinario di verosimiglianza globale (con aumenti compresi tra **220 e 250 log-points** per segmento). Ciò dimostra che la modellizzazione della dipendenza tra nucleotidi contigui offre una descrizione statistica del DNA infinitamente superiore rispetto all'analisi delle singole basi.
-    \item \textbf{Il Limite delle Annotazioni Euristiche}: Le metriche di F1-score e Precision rimangono simili a quelle del modello a nucleotidi. Questo evidenzia il limite insito nell'addestramento non supervisionato: l'EM ottimizza matematicamente la likelihood del modello sui dati e non la classificazione rispetto ad annotazioni euristiche (come quelle UCSC) definite da rigide soglie artificiali. Il modello a dinucleotidi cattura strutture statistiche reali del DNA (come retrotrasposoni o segnali di posizionamento nucleosomiale) che non coincidono sempre con le isole CpG tabulate.
-\end{enumerate}
+\subsection{Conclusioni}
+In sintesi, il progetto dimostra l'efficacia e la complementarità dei tre algoritmi fondamentali sulle catene di Markov nascoste:
+\begin{align*}
+    \text{\textbf{Forward}} &\to \text{Somma su tutti i cammini del trellis (Evaluation)} \\
+    \text{\textbf{Viterbi}} &\to \text{Massimo cammino globale + Backtracking (Decoding)} \\
+    \text{\textbf{Baum-Welch}} &\to \text{Forward-Backward + Ri-stima dei parametri (Learning)}
+\end{align*}
+Il laboratorio didattico fornisce uno strumento interattivo concreto per visualizzare e toccare con mano l'impatto di questi concetti matematici sia su problemi didattici standard che su dati genomici reali.
 
 \end{document}
